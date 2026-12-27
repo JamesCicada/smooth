@@ -611,9 +611,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     let device = |name: &str, kind, percent, charging, asleep| Device { id: name.into(), name: name.into(), kind, percent, charging, asleep };
     st.devices = vec![
-        device("VXE Dragonfly R1", DeviceKind::Mouse, 14, false, false),
-        device("8BitDo Ultimate 2", DeviceKind::Controller, 62, false, true),
-        device("Headphones", DeviceKind::Headphones, 80, true, false),
+        device("VXE Dragonfly R1", DeviceKind::Mouse, Some(14), false, false),
+        device("Headphones", DeviceKind::Headphones, Some(80), true, false),
+        device("8BitDo Ultimate 2", DeviceKind::Controller, None, false, true),
     ];
     st.met = st.devices.iter().map(|d| (d.id.clone(), d.name.clone())).collect();
     st.cfg.bar.device_batteries = true;

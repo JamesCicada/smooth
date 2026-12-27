@@ -71,14 +71,15 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub kind: Kind,
-    pub percent: u8,
+    /// `None` if it has not answered for a long time, or not yet: it is off, or in its dock.
+    pub percent: Option<u8>,
     pub charging: bool,
-    /// The number is the last one known.
+    /// It does not answer; the number is the last one known.
     pub asleep: bool,
 }
 impl Device {
     pub fn low(&self) -> bool {
-        self.percent <= LOW && !self.charging
+        self.percent.is_some_and(|p| p <= LOW) && !self.charging
     }
 }
 
@@ -87,29 +88,34 @@ impl Device {
 pub struct Memory(HashMap<String, (Device, i64)>);
 
 impl Memory {
-    /// What to show after a look at `now`. A device that is not among the readings is gone.
+    /// What to show after a look at `now`, the emptiest first and those without a number last. A device that is not among
+    /// the readings is gone.
     pub fn update(&mut self, readings: Vec<Reading>, now: i64) -> Vec<Device> {
-        self.0.retain(|id, (_, at)| now - *at < KEPT && readings.iter().any(|r| r.id == *id));
-        for (d, _) in self.0.values_mut() {
+        self.0.retain(|id, _| readings.iter().any(|r| r.id == *id));
+        for (d, at) in self.0.values_mut() {
             (d.asleep, d.charging) = (true, false);
+            d.percent = d.percent.filter(|_| now - *at < KEPT);
         }
         for r in readings {
-            let Answer::Level { percent, charging } = r.answer else { continue };
+            let Answer::Level { percent, charging } = r.answer else {
+                self.0.entry(r.id.clone()).or_insert((Device { id: r.id, name: r.name, kind: r.kind, percent: None, charging: false, asleep: true }, now));
+                continue;
+            };
             // On its cable and its receiver at once: the cable knows that it is charging.
             if self.0.get(&r.id).is_some_and(|(d, _)| !d.asleep && d.charging) {
                 continue;
             }
-            self.0.insert(r.id.clone(), (Device { id: r.id, name: r.name, kind: r.kind, percent, charging, asleep: false }, now));
+            self.0.insert(r.id.clone(), (Device { id: r.id, name: r.name, kind: r.kind, percent: Some(percent), charging, asleep: false }, now));
         }
         let mut all: Vec<_> = self.0.values().map(|(d, _)| d.clone()).collect();
-        all.sort_by(|a, b| (a.percent, &a.name, &a.id).cmp(&(b.percent, &b.name, &b.id)));
+        all.sort_by(|a, b| (a.percent.is_none(), a.percent, &a.name, &a.id).cmp(&(b.percent.is_none(), b.percent, &b.name, &b.id)));
         all
     }
 }
 
-/// The ones with a ring on the bar: those that need it first.
+/// The ones with a ring on the bar: those that need it first, and none that has nothing to say.
 pub fn on_bar(devices: &[Device]) -> &[Device] {
-    &devices[..devices.len().min(ON_BAR)]
+    &devices[..devices.iter().take(ON_BAR).take_while(|d| d.percent.is_some()).count()]
 }
 
 /// Every device there is a switch for, by id with its name: those that were met, even asleep, and those that were switched off.
@@ -123,7 +129,7 @@ pub fn known(met: &BTreeMap<String, String>, off: &BTreeMap<String, String>) -> 
 pub fn running_low(told: &mut HashSet<String>, devices: &[Device], off: &BTreeMap<String, String>) -> Vec<Device> {
     let mut news = vec![];
     for d in devices.iter().filter(|d| !d.asleep && !off.contains_key(&d.id)) {
-        if d.charging || d.percent > BACK {
+        if d.charging || d.percent.is_some_and(|p| p > BACK) {
             told.remove(&d.id);
         } else if d.low() && told.insert(d.id.clone()) {
             news.push(d.clone());
@@ -196,11 +202,13 @@ mod tests {
     #[test]
     fn a_sleeping_device_keeps_its_number_for_a_while() {
         let mut m = Memory::default();
-        assert!(m.update(vec![reading("a", Answer::Silent)], 0).is_empty(), "nothing is known yet");
+        let now = m.update(vec![reading("a", Answer::Silent)], 0);
+        assert_eq!((now.len(), now[0].percent, now[0].asleep), (1, None, true), "it is here, though nothing is known yet");
         assert!(!m.update(vec![reading("a", level(60, true))], 60)[0].asleep);
         let now = m.update(vec![reading("a", Answer::Silent)], 120);
-        assert_eq!((now[0].percent, now[0].asleep, now[0].charging), (60, true, false));
-        assert!(m.update(vec![reading("a", Answer::Silent)], 60 + KEPT).is_empty());
+        assert_eq!((now[0].percent, now[0].asleep, now[0].charging), (Some(60), true, false));
+        let now = m.update(vec![reading("a", Answer::Silent)], 60 + KEPT);
+        assert_eq!((now.len(), now[0].percent, now[0].asleep), (1, None, true));
         // Unplugged is gone at once.
         m.update(vec![reading("a", level(60, false))], 5000);
         assert!(m.update(vec![], 5001).is_empty());
@@ -213,7 +221,7 @@ mod tests {
                 two.reverse();
             }
             let now = Memory::default().update(two, 0);
-            assert_eq!((now.len(), now[0].percent, now[0].charging, now[0].asleep), (1, 40, true, false));
+            assert_eq!((now.len(), now[0].percent, now[0].charging, now[0].asleep), (1, Some(40), true, false));
         }
         let now = Memory::default().update(vec![reading("a", level(40, true)), reading("a", level(39, false))], 0);
         assert!(now[0].charging);
@@ -226,13 +234,16 @@ mod tests {
     fn the_emptiest_are_on_the_bar() {
         let now = Memory::default().update(vec![reading("a", level(90, false)), reading("b", level(15, false)), reading("c", level(50, false))], 0);
         assert_eq!(on_bar(&now).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b", "c"]);
-        assert!(on_bar(&[]).is_empty());
+        let now = Memory::default().update(vec![reading("a", Answer::Silent), reading("b", level(50, false))], 0);
+        assert_eq!((now.len(), now[1].id.as_str()), (2, "a"));
+        assert_eq!(on_bar(&now).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert!(on_bar(&now[1..]).is_empty() && on_bar(&[]).is_empty());
     }
     #[test]
     fn low_is_said_once() {
         let mut told = HashSet::new();
         let mut look = |percent, charging, asleep| {
-            let d = Device { id: "a".into(), name: "a".into(), kind: Kind::Mouse, percent, charging, asleep };
+            let d = Device { id: "a".into(), name: "a".into(), kind: Kind::Mouse, percent: Some(percent), charging, asleep };
             running_low(&mut told, &[d], &Default::default()).len()
         };
         assert_eq!(look(21, false, false), 0);

@@ -8,8 +8,8 @@ those who use Smooth: what they will notice, in plain words.
 ### New
 
 - The batteries of wireless devices can stand beside the volume: a small ring for each of the two emptiest, and all of them with their
-  numbers in quick settings. The pill says when one is low, and each device has a switch for that. It works with Bluetooth devices that tell Windows their level, the VXE
-  Dragonfly R1 and the 8BitDo Ultimate 2. Turn on "Device batteries" under Settings → Bar.
+  numbers in quick settings, even those that are asleep or off. The pill says when one is low, and each device has a switch for that. It works with Bluetooth devices that tell Windows their level, the VXE
+  Dragonfly R1 and the 8BitDo Ultimate 2. Turn on "Device batteries" under Settings → Devices.
 
 ## 0.6.0
 

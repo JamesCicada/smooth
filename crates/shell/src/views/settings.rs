@@ -1,5 +1,5 @@
 //! Settings. Each page is a list of rows; every change applies at once.
-use super::bar::{limit, utc};
+use super::bar::{device_gauge, device_state, limit, utc};
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
@@ -27,6 +27,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Devices => (g::MOUSE, tr("Devices")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
@@ -269,24 +270,6 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
-            l.toggle(tr("Device batteries"), tr("Of wireless mice, headphones and controllers, beside the volume"), cfg.bar.device_batteries, |c| c.bar.device_batteries ^= true);
-            if cfg.bar.device_batteries {
-                l.toggle(tr("Say when a battery is low"), tr("Once, at 20 percent"), cfg.bar.low_battery, |c| c.bar.low_battery ^= true);
-                for (id, name) in smooth_core::devices::known(&st.met, &cfg.bar.low_battery_off).into_iter().filter(|_| cfg.bar.low_battery) {
-                    let on = !cfg.bar.low_battery_off.contains_key(&id);
-                    let set = Act::Set(Rc::new({
-                        let name = name.clone();
-                        move |c| {
-                            if on {
-                                c.bar.low_battery_off.insert(id.clone(), name.clone());
-                            } else {
-                                c.bar.low_battery_off.remove(&id);
-                            }
-                        }
-                    }));
-                    l.switch(&name, tr("Say when it is low"), on, set);
-                }
-            }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
@@ -445,6 +428,38 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
+        }
+        Page::Devices => {
+            l.section(tr("On the bar"));
+            l.toggle(tr("Device batteries"), tr("Of wireless mice, headphones and controllers, beside the volume"), cfg.bar.device_batteries, |c| c.bar.device_batteries ^= true);
+            if !cfg.bar.device_batteries {
+                return;
+            }
+            l.section(tr("Devices"));
+            if st.devices.is_empty() {
+                l.note(tr("No wireless device with a battery is connected."));
+            }
+            for d in &st.devices {
+                if let Some(mut q) = l.row(&d.name, &device_state(d), 24.0) {
+                    device_gauge(l.ui, d, q.cut_right(24.0));
+                }
+            }
+            l.section(tr("Notifications"));
+            l.toggle(tr("Say when a battery is low"), tr("Once, at 20 percent"), cfg.bar.low_battery, |c| c.bar.low_battery ^= true);
+            for (id, name) in smooth_core::devices::known(&st.met, &cfg.bar.low_battery_off).into_iter().filter(|_| cfg.bar.low_battery) {
+                let on = !cfg.bar.low_battery_off.contains_key(&id);
+                let set = Act::Set(Rc::new({
+                    let name = name.clone();
+                    move |c| {
+                        if on {
+                            c.bar.low_battery_off.insert(id.clone(), name.clone());
+                        } else {
+                            c.bar.low_battery_off.remove(&id);
+                        }
+                    }
+                }));
+                l.switch(&name, "", on, set);
+            }
         }
         Page::Feeds => {
             l.section(tr("Weather"));

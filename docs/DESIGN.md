@@ -235,7 +235,8 @@ Off by default; while it is on, a thread asks once a minute, and not while the s
 Windows has for Bluetooth and asks the receivers it knows. They are found by the vendor and product in their path, so no other device is
 ever opened, and they are only asked for their state. `core/devices.rs` has the two protocols, which follow the drivers of
 [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) (GPL-3.0). Devices sleep after seconds, so the last level is
-kept for half an hour and drawn paler. Low is said once, and again only after a charge.
+kept for half an hour and drawn paler. After that a device stays listed without a number for as long as its receiver is there, but not on the
+bar, where an empty ring would only take up room. Low is said once, and again only after a charge.
 
 A new receiver is a line in `RECEIVERS`, a function that asks, and a test of its frames. Try it with
 `cargo run -p smooth-platform --example probe -- devices`.

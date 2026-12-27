@@ -191,8 +191,9 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
     });
 }
 
-/// The icon of a wireless device and the colours of its ring and of the icon, paler while it sleeps.
-pub fn device_look(c: &Palette, d: &Device) -> (char, Color, Color) {
+/// What is left in a wireless device, as a gauge, paler while it sleeps.
+pub fn device_gauge(ui: &mut Ui, d: &Device, r: Rect) {
+    let c = ui.c;
     let glyph = match d.kind {
         DeviceKind::Mouse => g::MOUSE,
         DeviceKind::Keyboard => g::KEYBOARD,
@@ -200,8 +201,20 @@ pub fn device_look(c: &Palette, d: &Device) -> (char, Color, Color) {
         DeviceKind::Controller => g::CONTROLLER,
         DeviceKind::Other => g::BLUETOOTH,
     };
-    let pale = |x: Color| if d.asleep { x.mix(c.track, 0.5) } else { x };
-    (glyph, pale(if d.low() { c.bad } else { c.dim }), pale(c.text))
+    let col = if d.low() { c.bad } else { c.accent };
+    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, d.percent.unwrap_or(0) as f32 / 100.0, if d.asleep { col.mix(c.track, 0.5) } else { col }, c.track);
+    ui.p.icon(glyph, r, 10.0, if d.asleep { c.faint } else { c.dim });
+}
+/// What there is to say about a wireless device.
+pub fn device_state(d: &Device) -> String {
+    let left = d.percent.map(smooth_core::i18n::percent);
+    let state = match d.percent {
+        None => Some(tr("Asleep or off")),
+        _ if d.charging => Some(tr("Charging")),
+        _ if d.asleep => Some(tr("Asleep, last known level")),
+        _ => None,
+    };
+    left.into_iter().chain(state.map(String::from)).collect::<Vec<_>>().join(", ")
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -306,7 +319,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             let mut now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             for d in devices::on_bar(&st.devices) {
-                now += &format!(", {} {}", d.name, smooth_core::i18n::percent(d.percent));
+                now += &format!(", {} {}", d.name, device_state(d));
             }
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
@@ -328,11 +341,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 for d in devices::on_bar(&st.devices) {
                     f.gap(7.0);
-                    f.add(22.0, |ui, r| {
-                        let (glyph, ring, icon) = device_look(&c, d);
-                        ui.p.ring(r.cx(), r.cy(), 10.0, 2.0, d.percent as f32 / 100.0, ring, c.track);
-                        ui.p.icon(glyph, r, 10.0, icon);
-                    });
+                    f.add(24.0, |ui, r| device_gauge(ui, d, r));
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
