@@ -4,6 +4,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
+use smooth_core::devices::Device;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
@@ -378,6 +379,8 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    /// Wireless devices, the emptiest first.
+    pub devices: Vec<Device>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -468,6 +471,7 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            devices: vec![],
             screens: vec![],
             mode: None,
             plans: vec![],

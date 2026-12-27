@@ -56,6 +56,8 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// What the wireless devices said about their batteries.
+    Devices(Vec<smooth_core::devices::Reading>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -223,6 +225,12 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
         }
     });
     tx
+}
+
+/// Ask the wireless devices about their batteries.
+pub fn devices(link: &Link) {
+    let link = link.clone();
+    thread("devices", move || link.send(Msg::Devices(os::devices::read())));
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);

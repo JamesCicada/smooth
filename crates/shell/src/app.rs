@@ -23,7 +23,7 @@ use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -70,6 +70,7 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
+    Devices,
     Agents,
     /// Is there a new version?
     Update,
@@ -169,6 +170,9 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The last level of each wireless device, and which ones were said to be low.
+    levels: smooth_core::devices::Memory,
+    low: HashSet<String>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -291,6 +295,8 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            levels: Default::default(),
+            low: Default::default(),
             agents_at: None,
             hover: None,
             pointer: None,
@@ -351,7 +357,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Devices, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -675,6 +681,16 @@ impl App {
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+            }
+            Tick::Devices if self.st.cfg.bar.device_batteries => {
+                if self.visible {
+                    jobs::devices(&self.link);
+                }
+                self.after(Tick::Devices, 60_000);
+            }
+            Tick::Devices => {
+                (self.levels, self.low, self.st.devices) = Default::default();
+                self.dirty |= topic::POWER;
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1122,6 +1138,20 @@ impl App {
                 }
                 self.limits();
             }
+            // It may have been switched off while they were asked.
+            Msg::Devices(readings) if st.cfg.bar.device_batteries => {
+                let now = self.levels.update(readings, util::now());
+                if st.devices != now {
+                    st.devices = now;
+                    self.dirty |= topic::POWER;
+                }
+                let low = smooth_core::devices::running_low(&mut self.low, &self.st.devices);
+                if !low.is_empty() && !self.quiet() {
+                    let all: Vec<_> = low.iter().map(|d| format!("{}: {}", d.name, smooth_core::i18n::percent(d.percent))).collect();
+                    self.say(tr("Battery low"), &all.join(", "));
+                }
+            }
+            Msg::Devices(_) => {}
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -2159,6 +2189,9 @@ impl App {
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
+        }
+        if was.bar.device_batteries != now.bar.device_batteries {
+            self.after(Tick::Devices, 0);
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);

@@ -8,6 +8,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
+use smooth_core::devices::{Device, Kind as DeviceKind};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
@@ -592,7 +593,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
+    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery, kind: Default::default() };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),
@@ -608,6 +609,12 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
+    let device = |name: &str, kind, percent, charging, asleep| Device { id: name.into(), name: name.into(), kind, percent, charging, asleep };
+    st.devices = vec![
+        device("VXE Dragonfly R1", DeviceKind::Mouse, 14, false, false),
+        device("8BitDo Ultimate 2", DeviceKind::Controller, 62, false, true),
+        device("Headphones", DeviceKind::Headphones, 80, true, false),
+    ];
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
