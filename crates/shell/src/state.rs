@@ -381,6 +381,8 @@ pub struct State {
     pub battery: Option<os::power::Battery>,
     /// Wireless devices, the emptiest first.
     pub devices: Vec<Device>,
+    /// All that were met since the start, even asleep: id and name.
+    pub met: BTreeMap<String, String>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -472,6 +474,7 @@ impl State {
             net: Default::default(),
             battery: None,
             devices: vec![],
+            met: BTreeMap::new(),
             screens: vec![],
             mode: None,
             plans: vec![],

@@ -615,6 +615,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device("8BitDo Ultimate 2", DeviceKind::Controller, 62, false, true),
         device("Headphones", DeviceKind::Headphones, 80, true, false),
     ];
+    st.met = st.devices.iter().map(|d| (d.id.clone(), d.name.clone())).collect();
+    st.cfg.bar.device_batteries = true;
+    st.cfg.bar.low_battery_off.insert("Headphones".into(), "Headphones".into());
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];

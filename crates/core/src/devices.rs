@@ -3,7 +3,7 @@
 //!
 //! The two protocols were worked out by others; this follows the drivers of BatteryHub
 //! (<https://github.com/krisgfx9/Wireless-Device-Battery-Monitor>, GPL-3.0) and the sources they name.
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// At or below this a device is low.
 pub const LOW: u8 = 20;
@@ -112,10 +112,17 @@ pub fn on_bar(devices: &[Device]) -> &[Device] {
     &devices[..devices.len().min(ON_BAR)]
 }
 
-/// The devices that have just become low. `told` remembers which ones were mentioned.
-pub fn running_low(told: &mut HashSet<String>, devices: &[Device]) -> Vec<Device> {
+/// Every device there is a switch for, by id with its name: those that were met, even asleep, and those that were switched off.
+pub fn known(met: &BTreeMap<String, String>, off: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let mut all: Vec<_> = off.iter().chain(met).collect::<BTreeMap<_, _>>().into_iter().map(|(id, name)| (id.clone(), name.clone())).collect();
+    all.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
+    all
+}
+
+/// The devices that have just become low, without those that are `off`. `told` remembers which ones were mentioned.
+pub fn running_low(told: &mut HashSet<String>, devices: &[Device], off: &BTreeMap<String, String>) -> Vec<Device> {
     let mut news = vec![];
-    for d in devices.iter().filter(|d| !d.asleep) {
+    for d in devices.iter().filter(|d| !d.asleep && !off.contains_key(&d.id)) {
         if d.charging || d.percent > BACK {
             told.remove(&d.id);
         } else if d.low() && told.insert(d.id.clone()) {
@@ -226,7 +233,7 @@ mod tests {
         let mut told = HashSet::new();
         let mut look = |percent, charging, asleep| {
             let d = Device { id: "a".into(), name: "a".into(), kind: Kind::Mouse, percent, charging, asleep };
-            running_low(&mut told, &[d]).len()
+            running_low(&mut told, &[d], &Default::default()).len()
         };
         assert_eq!(look(21, false, false), 0);
         assert_eq!(look(20, false, true), 0, "an old number is no news");
@@ -237,6 +244,17 @@ mod tests {
         assert_eq!(look(20, false, false), 0);
         assert_eq!(look(20, true, false), 0);
         assert_eq!(look(20, false, false), 1);
+    }
+    #[test]
+    fn each_device_can_be_kept_quiet() {
+        let map = |all: &[(&str, &str)]| all.iter().map(|x| (x.0.to_string(), x.1.to_string())).collect::<BTreeMap<_, _>>();
+        let now = Memory::default().update(vec![reading("a", level(9, false)), reading("b", level(8, false))], 0);
+        let mut told = HashSet::new();
+        assert_eq!(running_low(&mut told, &now, &map(&[("a", "A")])).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        // Switched on again, it is said after all.
+        assert_eq!(running_low(&mut told, &now, &map(&[])).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["a"]);
+        // One that is away keeps its switch, and one that is here has it once, under the name it has now.
+        assert_eq!(known(&map(&[("1", "Mouse"), ("2", "Buds")]), &map(&[("1", "Old"), ("3", "Pad")])), [("2", "Buds"), ("1", "Mouse"), ("3", "Pad")].map(|x| (x.0.to_string(), x.1.to_string())));
     }
     #[test]
     fn compx_frames() {

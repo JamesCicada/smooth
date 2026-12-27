@@ -1140,15 +1140,23 @@ impl App {
             }
             // It may have been switched off while they were asked.
             Msg::Devices(readings) if st.cfg.bar.device_batteries => {
+                for r in &readings {
+                    if st.met.insert(r.id.clone(), r.name.clone()).as_ref() != Some(&r.name) {
+                        self.dirty |= topic::VIEW;
+                    }
+                }
                 let now = self.levels.update(readings, util::now());
                 if st.devices != now {
                     st.devices = now;
                     self.dirty |= topic::POWER;
                 }
-                let low = smooth_core::devices::running_low(&mut self.low, &self.st.devices);
-                if !low.is_empty() && !self.quiet() {
+                // What is not said now is said later, if it is still low.
+                if self.st.cfg.bar.low_battery && !self.quiet() {
+                    let low = smooth_core::devices::running_low(&mut self.low, &self.st.devices, &self.st.cfg.bar.low_battery_off);
                     let all: Vec<_> = low.iter().map(|d| format!("{}: {}", d.name, smooth_core::i18n::percent(d.percent))).collect();
-                    self.say(tr("Battery low"), &all.join(", "));
+                    if !all.is_empty() {
+                        self.say(tr("Battery low"), &all.join(", "));
+                    }
                 }
             }
             Msg::Devices(_) => {}

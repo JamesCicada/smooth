@@ -64,7 +64,8 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 **Device batteries.** A small ring beside the volume shows what is left in a wireless mouse, headphones or a controller, and turns red
 when it is time to charge. Quick settings have the numbers. Works with Bluetooth devices that tell Windows their level, and with the
-receivers of the VXE Dragonfly R1 and the 8BitDo Ultimate 2. Off until you switch it on under *Settings → Bar*.
+receivers of the VXE Dragonfly R1 and the 8BitDo Ultimate 2. Off until you switch it on under *Settings → Bar*,
+where you also choose which devices may say that they are low.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 

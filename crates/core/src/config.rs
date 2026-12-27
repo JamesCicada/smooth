@@ -201,6 +201,10 @@ pub struct Bar {
     pub disk: DiskShows,
     /// The batteries of wireless devices, beside the volume.
     pub device_batteries: bool,
+    /// Say when one of them is low.
+    pub low_battery: bool,
+    /// Devices that are never said to be low: id and name.
+    pub low_battery_off: BTreeMap<String, String>,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -354,6 +358,8 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             device_batteries: false,
+            low_battery: true,
+            low_battery_off: BTreeMap::new(),
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
