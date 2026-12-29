@@ -3,48 +3,18 @@
 //!
 //! The two protocols were worked out by others; this follows the drivers of BatteryHub
 //! (<https://github.com/krisgfx9/Wireless-Device-Battery-Monitor>, GPL-3.0) and the sources they name.
+use crate::bluetooth::{Bluetooth, DeviceKind};
+use crate::config::Status;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// At or below this a device is low.
-pub const LOW: u8 = 20;
 /// It has to get above this before it is called low again.
 const BACK: u8 = 30;
 /// How long the last number of a sleeping device is still worth showing, in seconds.
 const KEPT: i64 = 30 * 60;
-/// How many fit beside the volume.
-const ON_BAR: usize = 2;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Kind {
-    Mouse,
-    Keyboard,
-    Headphones,
-    Controller,
-    #[default]
-    Other,
-}
-
-impl Kind {
-    /// From what Windows files a Bluetooth device under, such as `Input.Mouse`, or else from its name.
-    pub fn guess(categories: &[String], name: &str) -> Kind {
-        let of = |s: &str| {
-            let s = s.to_lowercase();
-            let has = |words: &[&str]| words.iter().any(|w| s.contains(w));
-            if has(&["mouse"]) {
-                Some(Kind::Mouse)
-            } else if has(&["keyboard"]) {
-                Some(Kind::Keyboard)
-            } else if has(&["headphone", "headset", "earbud", "buds", "airpods"]) {
-                Some(Kind::Headphones)
-            } else if has(&["gamepad", "gaming", "controller", "joystick"]) {
-                Some(Kind::Controller)
-            } else {
-                None
-            }
-        };
-        categories.iter().find_map(|c| of(c)).or_else(|| of(name)).unwrap_or_default()
-    }
-}
+/// How many have room on the bar.
+const ON_BAR: usize = 3;
+/// What the ids of Bluetooth devices begin with.
+const BLUETOOTH: &str = "bluetooth:";
 
 /// What came of asking a device once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +32,7 @@ pub struct Reading {
     /// The same for a device on its receiver and on its cable.
     pub id: String,
     pub name: String,
-    pub kind: Kind,
+    pub kind: DeviceKind,
     pub answer: Answer,
 }
 
@@ -70,7 +40,7 @@ pub struct Reading {
 pub struct Device {
     pub id: String,
     pub name: String,
-    pub kind: Kind,
+    pub kind: DeviceKind,
     /// `None` if it has not answered for a long time, or not yet: it is off, or in its dock.
     pub percent: Option<u8>,
     pub charging: bool,
@@ -78,9 +48,21 @@ pub struct Device {
     pub asleep: bool,
 }
 impl Device {
-    pub fn low(&self) -> bool {
-        self.percent.is_some_and(|p| p <= LOW) && !self.charging
+    /// Is it one that Windows lists, and not known by its own receiver?
+    pub fn bluetooth(&self) -> bool {
+        self.id.starts_with(BLUETOOTH)
     }
+    pub fn low(&self) -> bool {
+        self.percent.is_some_and(|p| p <= Status::LOW) && !self.charging
+    }
+}
+
+/// What Windows knows about the batteries of those that are connected over Bluetooth.
+pub fn of_bluetooth(devices: &[Bluetooth]) -> impl Iterator<Item = Reading> + '_ {
+    devices.iter().filter(|d| d.connected).filter_map(|d| {
+        let id = if d.container != 0 { format!("{BLUETOOTH}{:032x}", d.container) } else { format!("{BLUETOOTH}{}", d.name) };
+        Some(Reading { id, name: d.name.clone(), kind: d.kind, answer: Answer::Level { percent: d.battery?, charging: false } })
+    })
 }
 
 /// Devices sleep after seconds, so the last answer is kept for a while.
@@ -113,9 +95,14 @@ impl Memory {
     }
 }
 
-/// The ones with a ring on the bar: those that need it first, and none that has nothing to say.
-pub fn on_bar(devices: &[Device]) -> &[Device] {
-    &devices[..devices.iter().take(ON_BAR).take_while(|d| d.percent.is_some()).count()]
+/// Those with a ring on the bar, with what is left in them: the emptiest, but by name, so that they do not change places.
+/// None without a number, for an empty ring would only take up room.
+pub fn rings(devices: &[Device]) -> Vec<(&Device, u8)> {
+    let mut all: Vec<_> = devices.iter().filter_map(|d| Some((d, d.percent?))).collect();
+    all.sort_by_key(|(_, percent)| *percent);
+    all.truncate(ON_BAR);
+    all.sort_by(|(a, _), (b, _)| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    all
 }
 
 /// Every device there is a switch for, by id with its name: those that were met, even asleep, and those that were switched off.
@@ -193,7 +180,7 @@ mod tests {
     use super::*;
 
     fn reading(id: &str, answer: Answer) -> Reading {
-        Reading { id: id.into(), name: id.into(), kind: Kind::Mouse, answer }
+        Reading { id: id.into(), name: id.into(), kind: DeviceKind::Mouse, answer }
     }
     fn level(percent: u8, charging: bool) -> Answer {
         Answer::Level { percent, charging }
@@ -232,18 +219,28 @@ mod tests {
     }
     #[test]
     fn the_emptiest_are_on_the_bar() {
-        let now = Memory::default().update(vec![reading("a", level(90, false)), reading("b", level(15, false)), reading("c", level(50, false))], 0);
-        assert_eq!(on_bar(&now).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b", "c"]);
-        let now = Memory::default().update(vec![reading("a", Answer::Silent), reading("b", level(50, false))], 0);
-        assert_eq!((now.len(), now[1].id.as_str()), (2, "a"));
-        assert_eq!(on_bar(&now).iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["b"]);
-        assert!(on_bar(&now[1..]).is_empty() && on_bar(&[]).is_empty());
+        let all = [("a", 90), ("b", 15), ("c", 50), ("d", 40)].map(|(id, percent)| reading(id, level(percent, false)));
+        let now = Memory::default().update([all.to_vec(), vec![reading("e", Answer::Silent)]].concat(), 0);
+        assert_eq!((now.len(), now[0].id.as_str(), now[4].id.as_str()), (5, "b", "e"));
+        // Those that need it, and always in the same order.
+        assert_eq!(rings(&now).iter().map(|(d, percent)| (d.id.as_str(), *percent)).collect::<Vec<_>>(), [("b", 15), ("c", 50), ("d", 40)]);
+        assert!(rings(&now[4..]).is_empty() && rings(&[]).is_empty());
+    }
+    #[test]
+    fn bluetooth_devices_that_are_here_count_too() {
+        let bt = |container, connected, battery| Bluetooth { name: "Buds".into(), container, connected, battery, ..Default::default() };
+        let got: Vec<_> = of_bluetooth(&[bt(7, true, Some(30)), bt(8, true, Some(40)), bt(9, true, None), bt(10, false, Some(5))]).collect();
+        // Two of a model are two devices.
+        assert_eq!(got.iter().map(|r| r.answer).collect::<Vec<_>>(), [level(30, false), level(40, false)]);
+        assert_ne!(got[0].id, got[1].id);
+        let now = Memory::default().update([got, vec![reading("pad", level(50, false))]].concat(), 0);
+        assert_eq!(now.iter().map(|d| d.bluetooth()).collect::<Vec<_>>(), [true, true, false]);
     }
     #[test]
     fn low_is_said_once() {
         let mut told = HashSet::new();
         let mut look = |percent, charging, asleep| {
-            let d = Device { id: "a".into(), name: "a".into(), kind: Kind::Mouse, percent: Some(percent), charging, asleep };
+            let d = Device { id: "a".into(), name: "a".into(), kind: DeviceKind::Mouse, percent: Some(percent), charging, asleep };
             running_low(&mut told, &[d], &Default::default()).len()
         };
         assert_eq!(look(21, false, false), 0);
@@ -293,13 +290,5 @@ mod tests {
         assert!(!ultimate2::wired(&r));
         r[22] = 0x12;
         assert!(ultimate2::wired(&r) && !ultimate2::wired(&r[..20]));
-    }
-    #[test]
-    fn kinds() {
-        let guess = |c: &str, n: &str| Kind::guess(&[c.to_string()], n);
-        assert_eq!(guess("Input.Mouse", "Keyboard K380"), Kind::Mouse);
-        assert_eq!(guess("Communication.Headset.Bluetooth", "X"), Kind::Headphones);
-        assert_eq!(guess("", "Xbox Wireless Controller"), Kind::Controller);
-        assert_eq!(guess("", "Thing"), Kind::Other);
     }
 }

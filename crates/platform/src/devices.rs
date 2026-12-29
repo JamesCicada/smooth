@@ -1,7 +1,8 @@
-//! Batteries of wireless devices: what Windows knows about Bluetooth, and receivers that answer when asked.
+//! Batteries of wireless devices that Windows knows nothing about: their receivers answer when asked.
 //!
 //! Only products in `RECEIVERS` are ever opened, and they are only asked for their state.
-use smooth_core::devices::{compx, ultimate2, Answer, Kind, Reading};
+use smooth_core::bluetooth::DeviceKind;
+use smooth_core::devices::{compx, ultimate2, Answer, Reading};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -14,7 +15,7 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 struct Product {
     id: &'static str,
     name: &'static str,
-    kind: Kind,
+    kind: DeviceKind,
     /// Vendor and product, as they stand in the path of the device: the receiver, the cable.
     paths: &'static [&'static str],
     /// The usage page and the usage of the part that answers, and the least length of its reports.
@@ -24,11 +25,19 @@ struct Product {
 }
 
 const RECEIVERS: &[Product] = &[
-    Product { id: "vxe-r1", name: "VXE Dragonfly R1", kind: Kind::Mouse, paths: &["vid_3554&pid_f58a", "vid_3554&pid_f58c", "vid_373b&pid_1272"], talks: &[(0xff02, 2)], least: 17, ask: compx_mouse },
+    Product {
+        id: "vxe-r1",
+        name: "VXE Dragonfly R1",
+        kind: DeviceKind::Mouse,
+        paths: &["vid_3554&pid_f58a", "vid_3554&pid_f58c", "vid_373b&pid_1272"],
+        talks: &[(0xff02, 2)],
+        least: 17,
+        ask: compx_mouse,
+    },
     Product {
         id: "8bitdo-ultimate2",
         name: "8BitDo Ultimate 2",
-        kind: Kind::Controller,
+        kind: DeviceKind::Gamepad,
         paths: &["vid_2dc8&pid_310b", "vid_2dc8&pid_6012", "vid_2dc8&pid_6013"],
         talks: &[(0xff7a, 1), (0xffa0, 1)],
         least: 64,
@@ -38,14 +47,7 @@ const RECEIVERS: &[Product] = &[
 
 /// Ask everything once. Takes up to a second or two if something does not answer.
 pub fn read() -> Vec<Reading> {
-    let mut out: Vec<Reading> = crate::net::paired()
-        .into_iter()
-        .filter(|d| d.connected)
-        .filter_map(|d| {
-            let answer = Answer::Level { percent: d.battery?, charging: false };
-            Some(Reading { id: format!("bluetooth:{}", d.name), name: d.name, kind: d.kind, answer })
-        })
-        .collect();
+    let mut out = vec![];
     let paths = interfaces();
     for p in RECEIVERS {
         for which in p.paths {
